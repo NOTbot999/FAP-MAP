@@ -14,6 +14,8 @@ import { setLiveStatus, removeLiveStatus } from "../map/livestatus.js";
 
 const API = "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/ogc/features/collections/";
 const C_KO = "SI.GURS.KN:KATASTRSKE_OBCINE", C_OWN = "SI.GURS.KN:LASTNISTVO_PRAVNIH_OSEB", C_PARC = "SI.GURS.KN:PARCELE";
+const C_RABA = "SI.GURS.KN:PARCELE_X_DEJANSKE_RABE";
+const DATA_VERSION = 2;   // 2: + land use (r); stored KOs of an older version are loaded again
 const LOAD_ZOOM = 15, MAX_AGE = 30 * 86400e3, CELL = 0.05, BATCH = 80;
 const ATTR = "Lastništvo: Geodetska uprava RS, kataster nepremičnin (CC BY 4.0)";
 
@@ -87,7 +89,28 @@ function kosInCell(i, j) {
   return cellKos.get(k);
 }
 
-// One KO: public owners → parcel shapes. Result { v, ts, ko, naziv, parcels: [{e, st, a, o: [[naziv, tip]], g}] }
+// Land use of a parcel: the most specific type name GURS gives (e.g. "cesta" under infrastructure),
+// otherwise the main group ("gozdna zemljišča"). No persons in this collection → cached normally.
+const RABA_FIELDS = ["IN3", "IN2", "IN1", "IN", "KG", "PO", "ST", "VZ", "NN"].map((k) => `${k}_VRSTA_DEJANSKE_RABE_NAZIV`);
+const rabaLabel = (p) => (RABA_FIELDS.map((k) => p[k]).find((v) => v && String(v).trim()) || p.DEJANSKE_RABE_NAZIV || "").trim();
+async function landUse(eids) {
+  const out = new Map();   // EID → [[label, share %], …] largest first
+  for await (const feats of pages(itemsUrl(C_RABA, `EID_PARCELA IN (${eids.map((e) => `'${e}'`).join(",")})`), true)) {
+    for (const f of feats) {
+      const p = f.properties || {}, label = rabaLabel(p);
+      if (!label) continue;
+      const e = String(p.EID_PARCELA), list = out.get(e) || [];
+      const same = list.find(([l]) => l === label);
+      if (same) same[1] += Number(p.DELEZ) || 0; else list.push([label, Number(p.DELEZ) || 0]);
+      out.set(e, list);
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => b[1] - a[1]);
+  return out;
+}
+
+// One KO: public owners → parcel shapes (+ land use).
+// Result { v, ts, ko, naziv, parcels: [{e, st, a, o: [[naziv, tip]], r: [[raba, delež]], g}] }
 async function loadKo(ko, naziv, onStep) {
   const owners = new Map();   // EID → { st, o: [[naziv, tip]] }
   for await (const feats of pages(itemsUrl(C_OWN, `KO_ID=${ko} AND EID_PARCELA IS NOT NULL`), false)) {
@@ -111,8 +134,12 @@ async function loadKo(ko, naziv, onStep) {
         if (rec && f.geometry) parcels.push({ e, st: rec.st, a: f.properties.POVRSINA, o: rec.o, g: round(f.geometry) });
       }
     }
+    try {   // land use is a nice-to-have: without it the parcels still show
+      const raba = await landUse(b);
+      for (const p of parcels) if (!p.r && raba.has(p.e)) p.r = raba.get(p.e);
+    } catch (e) { console.warn("Javne parcele: raba ni na voljo", e); }
   }
-  return { v: 1, ts: Date.now(), ko, naziv, parcels };
+  return { v: DATA_VERSION, ts: Date.now(), ko, naziv, parcels };
 }
 
 // ── layer ──
@@ -146,7 +173,7 @@ export function createJavneParceleLayer(cfg, opacity) {
     const key = `jp-ko-${id}`;
     if (!IS_WEB && !force) {
       const saved = await store.get(key, null);
-      if (saved?.v === 1 && Date.now() - saved.ts < MAX_AGE) { loaded.set(id, saved); return draw(saved); }
+      if (saved?.v === DATA_VERSION && Date.now() - saved.ts < MAX_AGE) { loaded.set(id, saved); return draw(saved); }
     }
     status(`nalagam ${naziv} …`);
     const data = await loadKo(id, naziv, (i, n) => n > BATCH && status(`nalagam ${naziv} (${i}/${n} parcel) …`));
@@ -197,6 +224,8 @@ function popup(p, data) {
   return `<div class="pop stack" style="min-width:230px">
     <h3>Parcela ${esc(p.st || "")}</h3>
     <div class="sub">KO ${esc(data.naziv || data.ko)}${p.a ? ` · ${esc(fmtArea(p.a))}` : ""}</div>
+    ${p.r?.length ? `<div><span class="muted small">Raba:</span> ${esc(p.r.length === 1 ? p.r[0][0]
+      : p.r.map(([l, d]) => `${l} ${Math.round(d)} %`).join(" · "))}</div>` : ""}
     <div class="small muted">Javnopravni lastniki</div>
     ${owners}
     <div class="small muted">Možni so še drugi (zasebni) solastniki — deleži niso prikazani. Za pravne posle preveri izpisek iz zemljiške knjige.</div>
