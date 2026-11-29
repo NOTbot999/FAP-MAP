@@ -1843,5 +1843,7 @@
    "name": "Promet & infrastruktura"
   }
  ],
- "internal": []
+ "internal": [
+  {"id": "terrarium", "name": "Višinski model (Terrarium)", "type": "tile", "url": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", "maxNativeZoom": 15, "attribution": "Terrain Tiles (AWS / Mapzen)"}
+ ]
 }

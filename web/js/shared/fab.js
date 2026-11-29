@@ -22,6 +22,7 @@ export const FAB_BUTTONS = [
   { id: "collab", label: "Skupno delo", icon: "users" },
   { id: "traffic", label: "Promet v živo", icon: "traffic" },
   // 3D pogled removed; AR pogled disabled (code kept in tools/disabled/ar.js)
+  { id: "cave3d", label: "3D jame", icon: "box" },
   { id: "poi", label: "Točke zanimanja", icon: "pin" },
   { id: "draw", label: "Risanje", icon: "pencil" },
   { id: "compare", label: "Primerjava slojev", icon: "columns" },

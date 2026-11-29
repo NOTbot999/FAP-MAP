@@ -25,6 +25,7 @@ import { toggleRecording, isRecording } from "./create/tracks.js";
 import { toggleOverlay, isOverlayOn } from "./map/map.js";
 import { cancelPick } from "./shared/tools.js";
 import { api, IS_ANDROID } from "./services/api.js";
+import { openCaveView } from "./explore/caveview.js";
 if (IS_ANDROID) document.documentElement.classList.add("android");
 
 const PANELS = Object.fromEntries([layersPanel, poiPanel, routePanel, drawPanel, tracksPanel, comparePanel, offlinePanel, collabPanel, aiPanel, settingsPanel, trafficPanel].map((p) => [p.id, p]));
@@ -193,6 +194,7 @@ async function boot() {
       lidar: () => { toggleOverlay("gurs_lidar"); renderFab(); toast(isOverlayOn("gurs_lidar") ? "LIDAR senčenje vklopljeno" : "LIDAR senčenje izklopljeno", "", 1500); },
       collab: () => togglePanel("collab"),
       traffic: () => togglePanel("traffic"),
+      cave3d: () => openCaveView(),
       poi: () => togglePanel("poi"),
       draw: () => togglePanel("draw"),
       compare: () => togglePanel("compare"),

@@ -23,8 +23,8 @@ function coordBlock(lat, lng) {
     <div class="coord" data-copy="${Math.round(e)} ${Math.round(n)}" title="Klikni za kopiranje">D96/TM e ${Math.round(e)} n ${Math.round(n)}</div>`;
 }
 
-function actions(lat, lng, name) {
-  return `<div class="actions">
+function actions(lat, lng, name, cave = null) {
+  return `<div class="actions">${cave ? `<button class="btn sm primary" data-act="cave3d" data-ref="${cave}">${icon("box")} 3D pogled jame</button>` : ""}
     <button class="btn sm" data-act="to">${icon("route")} Pot do sem</button>
     <button class="btn sm" data-act="from">Pot od tu</button>
     <button class="btn sm" data-act="mark">${icon("marker")} Oznaka</button>
@@ -43,6 +43,7 @@ function wire(popup, lat, lng, name) {
     if (a.dataset.act === "to") emit("route-point", { which: "to", latlng: ll, label: name });
     if (a.dataset.act === "from") emit("route-point", { which: "from", latlng: ll, label: name });
     if (a.dataset.act === "mark") emit("add-marker", { latlng: ll, name });
+    if (a.dataset.act === "cave3d") emit("cave-view", { ref: +a.dataset.ref });
     map.closePopup();
   });
 }
@@ -59,7 +60,7 @@ export function pointPopup(latlng, { title, subtitle = "", tags = {} }) {
       return `<div><b>${esc(TAG_LABELS[k] || k)}</b><span>${val}</span></div>`;
     }).join("");
   const html = `<div class="pop"><h3>${esc(title)}</h3><div class="sub">${esc(subtitle)}</div>
-    ${rows ? `<div class="tags">${rows}</div>` : ""}${coordBlock(lat, lng)}${actions(lat, lng, title)}</div>`;
+    ${rows ? `<div class="tags">${rows}</div>` : ""}${coordBlock(lat, lng)}${actions(lat, lng, title, tags["cave:ref"])}</div>`;
   const p = L.popup({ maxWidth: 320, autoPanPadding: [40, 40] }).setLatLng(latlng).setContent(html).openOn(map);
   wire(p, lat, lng, title);
 }

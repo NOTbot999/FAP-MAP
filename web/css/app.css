@@ -631,3 +631,28 @@ label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .st-card-sub { display: flex; gap: 6px; justify-content: center; font-size: 10.5px; color: #cbd5e1; }
 .st-wind i { display: inline-block; font-style: normal; font-weight: 800; margin-right: 1px; }
 .st-card-name { font-size: 10.5px; font-weight: 650; color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; max-width: 108px; margin: 1px auto 0; }
+
+/* ── 3D pogled jam ── */
+#caveview { position: absolute; inset: 0; z-index: 1200; background: var(--bg); display: grid; grid-template-columns: 280px 1fr; grid-template-rows: auto 1fr; }
+#caveview .cv-stage { grid-column: 2; grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; }
+#caveview .cv-stage canvas { display: block; }
+#caveview .cv-bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+#caveview .cv-bar [data-cv="close"] { margin-left: auto; }
+#caveview .cv-tabs button { flex: none; padding: 5px 12px; white-space: nowrap; }
+#caveview .cv-size { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+#caveview .cv-size span { min-width: 64px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#caveview .cv-area-opts { display: flex; gap: 10px; }
+#caveview .cv-side { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--surface); border-right: 1px solid var(--border); min-height: 0; }
+#caveview .cv-q { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+#caveview .cv-list { flex: 1; overflow: auto; min-height: 0; }
+#caveview .cv-list .dd-item.on { background: var(--accent-soft); }
+#caveview .cv-hud { position: absolute; left: 292px; bottom: 12px; max-width: min(440px, calc(100% - 304px)); padding: 9px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--surface) 90%, transparent); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 12px; line-height: 1.55; pointer-events: none; }
+#caveview .cv-hud .warn { color: var(--warn); }
+#caveview .cv-busy { position: absolute; left: 50%; top: 50%; transform: translate(calc(-50% + 140px), -50%); padding: 10px 14px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); display: flex; gap: 8px; align-items: center; }
+@media (max-width: 760px) {
+  #caveview { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+  #caveview .cv-side { grid-row: 2; max-height: 28vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  #caveview .cv-stage { grid-column: 1; grid-row: 3; }
+  #caveview .cv-hud { left: 12px; max-width: calc(100% - 24px); }
+  #caveview .cv-busy { transform: translate(-50%, -50%); }
+}
