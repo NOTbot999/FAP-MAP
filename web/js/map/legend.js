@@ -10,6 +10,7 @@ import { proxiedImage } from "../services/api.js";
 import { esc } from "../shared/util.js";
 import { icon } from "../shared/icons.js";
 import { TEMP_STOPS, WIND_STEPS } from "../explore/weather.js";
+import { JP_TIPI } from "../explore/javneparcele.js";
 
 let bundle = null;
 const loadBundle = () => (bundle ||= fetch("data/legends.json").then((r) => r.json()).catch(() => ({})));
@@ -63,6 +64,8 @@ export async function legendHtml(cfg) {
     return items([[dot("#16a34a"), "PM10 pod 20 µg/m³"], [dot("#eab308"), "PM10 20–50 µg/m³"], [dot("#dc2626"), "PM10 nad 50 µg/m³"], [dot("#94a3b8"), "ni meritve"]]);
   }
   if (cfg.type === "nap") return `<div class="lg-note">Promet: NAP Slovenija (CC BY-SA 4.0). Barve po vrsti dogodka bodo dodane, ko bodo znana imena polj; zdaj so vsi elementi sivi.</div>`;
+  if (cfg.type === "javne_parcele") return items(Object.values(JP_TIPI).map((t) => [dot(t.color), t.label]))
+    + `<div class="lg-note">Obroba in rahla barva = javnopravni lastnik. Zelene črte so sloj »Parcele (Kataster)« (vse parcele).</div>`;
   if (cfg.type === "live_flights") return items([[dot("#2563eb"), "letalo v zraku"], [dot("#94a3b8"), "na tleh"]]);
   return "";
 }

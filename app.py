@@ -37,7 +37,7 @@ BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 # folder and title, so they never touch the real app's settings, drawings or cache.
 IS_TEST = "--test" in sys.argv or ((BASE_DIR / "flavor.txt").exists() and (BASE_DIR / "flavor.txt").read_text().strip() == "test")
 APP_NAME = "FrancMapTest" if IS_TEST else "FrancMap"
-APP_VERSION = "1.7.8" + ("-test" if IS_TEST else "")
+APP_VERSION = "1.7.9" + ("-test" if IS_TEST else "")
 WEB_DIR = BASE_DIR / "web"
 # FRANCMAP_DATA: separate data folder (settings, cache) — for test/dev runs next to the installed app
 DATA_DIR = Path(os.environ["FRANCMAP_DATA"]) if os.environ.get("FRANCMAP_DATA") \
@@ -683,10 +683,12 @@ def run_health_check(force=False):
     threading.Thread(target=job, daemon=True).start()
 
 
-def cached_get(url, ttl, ctype_hint=None):
-    """GET a JSON/XML/image resource through the persistent cache. Returns (data, ctype, status, source)."""
+def cached_get(url, ttl, ctype_hint=None, persist=True):
+    """GET a JSON/XML/image resource through the persistent cache. Returns (data, ctype, status, source).
+    persist=False: plain pass-through, nothing read from or written to the cache (e.g. land-owner lists,
+    which the app filters and stores itself — the raw answer must never land on disk)."""
     key = "GET " + url
-    row = CACHE.get_http(key)
+    row = CACHE.get_http(key) if persist else None
     if row and (time.time() - row[2] < ttl or NetState.forced_offline):
         return row[0], row[1], 200, "cache"
     if NetState.forced_offline:
@@ -703,7 +705,8 @@ def cached_get(url, ttl, ctype_hint=None):
         NetState.ok()
         ctype = r.headers.get("Content-Type", ctype_hint or "application/octet-stream").split(";")[0].strip()
         if r.status_code == 200:
-            CACHE.put_http(key, r.content, ctype)
+            if persist:
+                CACHE.put_http(key, r.content, ctype)
             return r.content, ctype, 200, "net"
         if row:
             return row[0], row[1], 200, "stale"
@@ -971,7 +974,7 @@ class Handler(BaseHTTPRequestHandler):
             if not url.startswith("https://") or not any(host == h or host.endswith("." + h) for h in ALLOWED_FETCH_HOSTS):
                 return self.json({"error": "host not allowed"}, 400)
             ttl = int(q("ttl", "86400"))
-            data, ctype, status, src = cached_get(url, ttl)
+            data, ctype, status, src = cached_get(url, ttl, persist=q("nostore", "") != "1")
             return self.send(status, data, ctype, {"X-Source": src, "Cache-Control": "no-store"})
         if path.startswith("/api/store/"):
             name = path.rsplit("/", 1)[1]

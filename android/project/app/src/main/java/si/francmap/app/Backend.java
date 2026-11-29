@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The web UI talks to it through the same /tiles/… and /api/… paths as on the desktop.
  */
 public class Backend {
-    static final String VERSION = "1.7.8";
+    static final String VERSION = "1.7.9";
     static final String UA = "FrancMapAndroid/" + VERSION + " (map viewer for Slovenia)";
     static final long TILE_MAX_AGE = 30L * 86400;
     static final long LIVE_TILE_MAX_AGE = 1800;
@@ -208,7 +208,7 @@ public class Backend {
                         if (url == null || !url.startsWith("https://") || !allowedHost(Uri.parse(url).getHost()))
                             return Resp.json(400, "{\"error\":\"host not allowed\"}");
                         long ttl = parseLong(u.getQueryParameter("ttl"), 86400);
-                        return cachedGet(url, ttl);
+                        return cachedGet(url, ttl, !"1".equals(u.getQueryParameter("nostore")));
                     }
                     case "/api/health": {
                         JSONObject o = new JSONObject();
@@ -346,9 +346,13 @@ public class Backend {
         return h;
     }
 
-    Resp cachedGet(String url, long ttl) {
+    Resp cachedGet(String url, long ttl) { return cachedGet(url, ttl, true); }
+
+    /** persist=false: plain pass-through, nothing read from or written to the cache (land-owner lists,
+     *  which the app filters and stores itself — the raw answer must never land on disk). */
+    Resp cachedGet(String url, long ttl, boolean persist) {
         String key = "GET " + url;
-        Object[] row = getHttp(key);
+        Object[] row = persist ? getHttp(key) : null;
         long now = System.currentTimeMillis() / 1000;
         if (row != null && (now - (long) row[2] < ttl || forcedOffline)) { Resp r = new Resp(200, (String) row[1], (byte[]) row[0]); r.source = "cache"; return r; }
         if (forcedOffline) return Resp.json(503, "{\"error\":\"offline\"}");
@@ -363,7 +367,7 @@ public class Backend {
             Http h = httpGet(url, 6000, 40000);
             lastOk = System.currentTimeMillis();
             String ct = h.ctype.isEmpty() ? "application/octet-stream" : h.ctype;
-            if (h.status == 200) { putHttp(key, h.data, ct); return new Resp(200, ct, h.data); }
+            if (h.status == 200) { if (persist) putHttp(key, h.data, ct); return new Resp(200, ct, h.data); }
             if (row != null) return new Resp(200, (String) row[1], (byte[]) row[0]);
             return new Resp(h.status, ct, h.data);
         } catch (IOException e) {

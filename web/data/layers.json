@@ -516,6 +516,13 @@
      "minZoom": 16
     },
     {
+     "id": "javne_parcele",
+     "name": "Javne parcele (država, občine)",
+     "type": "javne_parcele",
+     "opacity": 0.85,
+     "description": "Parcele v lasti Republike Slovenije, občin, skladov (SKZG …), državnih družb (SiDG, DARS, SŽ …) in državnih organov, obarvane po vrsti lastnika. Nalaga se po katastrskih občinah od povečave 15; prvič traja nekaj sekund na KO, nato je shranjeno 30 dni. Vir: kataster nepremičnin GURS (CC BY 4.0) — za pravne posle preveri zemljiško knjigo."
+    },
+    {
      "id": "gurs_buildings",
      "name": "Stavbe (Kataster)",
      "type": "wms",
