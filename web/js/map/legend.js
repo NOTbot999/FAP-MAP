@@ -11,6 +11,7 @@ import { esc } from "../shared/util.js";
 import { icon } from "../shared/icons.js";
 import { TEMP_STOPS, WIND_STEPS } from "../explore/weather.js";
 import { JP_TIPI } from "../explore/javneparcele.js";
+import { VZROK_BARVE, STEVCI_BARVE, SUNKI, NAKLON } from "../explore/traffic.js";
 
 let bundle = null;
 const loadBundle = () => (bundle ||= fetch("data/legends.json").then((r) => r.json()).catch(() => ({})));
@@ -63,7 +64,14 @@ export async function legendHtml(cfg) {
   if (cfg.type === "arso_stations" && cfg.kind === "zrak") {
     return items([[dot("#16a34a"), "PM10 pod 20 µg/m³"], [dot("#eab308"), "PM10 20–50 µg/m³"], [dot("#dc2626"), "PM10 nad 50 µg/m³"], [dot("#94a3b8"), "ni meritve"]]);
   }
-  if (cfg.type === "nap") return `<div class="lg-note">Promet: NAP Slovenija (CC BY-SA 4.0). Barve po vrsti dogodka bodo dodane, ko bodo znana imena polj; zdaj so vsi elementi sivi.</div>`;
+  if (cfg.type === "nap") {
+    const k = cfg.dataset, note = `<div class="lg-note">Promet: NAP Slovenija (CC BY-SA 4.0).</div>`;
+    if (k === "dogodki" || k === "dela") return items(Object.entries(VZROK_BARVE).map(([n, c]) => [dot(c), n.toLowerCase()])) + note;
+    if (k === "stevci") return items(Object.values(STEVCI_BARVE).map(([c, n]) => [dot(c), n])) + note;
+    if (k === "veter") return items(SUNKI.map(([v, c], i) => [dot(c), i === SUNKI.length - 1 ? `sunki nad ${SUNKI[i - 1][0]} km/h` : `sunki do ${v} km/h`])) + note;
+    if (k === "naklon") return items(NAKLON.map(([v, c], i) => [dot(c), i === NAKLON.length - 1 ? `nad ${NAKLON[i - 1][0]} %` : `do ${v} %`])) + note;
+    return note;
+  }
   if (cfg.type === "javne_parcele") return items(Object.values(JP_TIPI).map((t) => [dot(t.color), t.label]))
     + `<div class="lg-note">Obroba in rahla barva = javnopravni lastnik. Zelene črte so sloj »Parcele (Kataster)« (vse parcele).</div>`;
   if (cfg.type === "live_flights") return items([[dot("#2563eb"), "letalo v zraku"], [dot("#94a3b8"), "na tleh"]]);

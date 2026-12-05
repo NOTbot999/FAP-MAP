@@ -5,13 +5,15 @@
  "dataUrl": "https://b2b.nap.si/data/",
  "cacheSekund": 60,
  "DATASETS": {
-  "dogodki":     { "code": "b2b.events.geojson.sl_SI", "ime": "Prometni dogodki", "vklop": true,  "osvezi": 60 },
-  "dela":        { "code": "", "ime": "Dela na cesti",    "vklop": true,  "osvezi": 300,   "opomba": "Delo na cesti (slovenski GeoJSON)" },
-  "stevci":      { "code": "", "ime": "Števci prometa",   "vklop": false, "osvezi": 300,   "opomba": "Števci prometa (slovenski GeoJSON)" },
-  "kamere":      { "code": "", "ime": "Cestne kamere",    "vklop": false, "osvezi": 600,   "opomba": "Cestne kamere (GeoJSON)" },
-  "veter":       { "code": "", "ime": "Veter",            "vklop": false, "osvezi": 300,   "opomba": "Veter (GeoJSON)" },
-  "meja":        { "code": "", "ime": "Zastoji na meji",  "vklop": false, "osvezi": 120,   "opomba": "Zastoji na meji (GeoJSON)" },
-  "pocivalisca": { "code": "", "ime": "Počivališča",      "vklop": false, "osvezi": 86400, "opomba": "Počivališča (GeoJSON)" },
-  "porocilo":    { "code": "", "ime": "Prometno poročilo", "tip": "json", "osvezi": 300,  "opomba": "Prometno poročilo (JSON) — besedilo, ne sloj" }
+  "dogodki":     { "code": "b2b.events.geojson.sl_SI",      "ime": "Prometni dogodki", "vklop": true,  "osvezi": 60 },
+  "dela":        { "code": "b2b.roadworks.geojson.sl_SI",   "ime": "Dela na cesti",    "vklop": true,  "osvezi": 300,   "opomba": "Delo na cesti (slovenski GeoJSON)" },
+  "stevci":      { "code": "b2b.counters.geojson.sl_SI",    "ime": "Števci prometa",   "vklop": false, "osvezi": 300,   "opomba": "Števci prometa (slovenski GeoJSON)" },
+  "kamere":      { "code": "", "ime": "Cestne kamere",    "vklop": false, "osvezi": 600,   "opomba": "Cestne kamere (GeoJSON) — dostop še ni odobren" },
+  "veter":       { "code": "b2b.wind.geojson",              "ime": "Veter (burja)",    "vklop": false, "osvezi": 300,   "opomba": "Veter (GeoJSON)" },
+  "meja":        { "code": "b2b.borderdelays.geojson",      "ime": "Zastoji na meji",  "vklop": false, "osvezi": 120,   "opomba": "Zastoji na meji (GeoJSON)" },
+  "pocivalisca": { "code": "", "ime": "Počivališča",      "vklop": false, "osvezi": 86400, "opomba": "Počivališča (GeoJSON) — dostop še ni odobren" },
+  "naklon":      { "code": "b2b.dars.road-gradient.geojson", "ime": "Naklon avtocest (DARS)", "vklop": false, "osvezi": 86400, "opomba": "Vzdolžni naklon odsekov AC (GeoJSON, ~3 MB)" },
+  "porocilo":    { "code": "b2b.traffic-report.json",       "ime": "Prometno poročilo", "tip": "json", "osvezi": 300,  "opomba": "Prometno poročilo (JSON) — besedilo, ne sloj" },
+  "napoved":     { "code": "b2b.traffic-forecast.rss.sl_SI", "ime": "Prometni koledar (napoved)", "tip": "rss", "osvezi": 21600, "opomba": "Napoved gostote prometa po dnevih (RSS) — besedilo, ne sloj" }
  }
 }

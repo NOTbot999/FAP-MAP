@@ -1010,7 +1010,7 @@
     },
     {
      "id": "nap_veter",
-     "name": "Veter",
+     "name": "Veter — burja (NAP)",
      "type": "nap",
      "dataset": "veter",
      "opacity": 1,
@@ -1034,6 +1034,15 @@
      "opacity": 1,
      "live": true,
      "description": "NAP Slovenija — Počivališča (GeoJSON) (CC BY-SA 4.0). Potrebna je prijava v NAP (panel Promet v živo)."
+    },
+    {
+     "id": "nap_naklon",
+     "name": "Naklon avtocest (DARS)",
+     "type": "nap",
+     "dataset": "naklon",
+     "opacity": 1,
+     "live": true,
+     "description": "NAP Slovenija — vzdolžni naklon odsekov avtocest in hitrih cest (DARS), obarvan po strmini (CC BY-SA 4.0). Potrebna je prijava v NAP (panel Promet v živo)."
     }
    ]
   },

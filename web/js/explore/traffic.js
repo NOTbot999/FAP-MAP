@@ -45,13 +45,62 @@ async function getDataset(key) {
   }
 }
 
-// ── styling (event types get their own colours once the NAP field names are known) ──
-export function stilSloja(feature) {   // eslint-disable-line no-unused-vars
-  return { color: "#475569", fillColor: "#64748b", weight: 4, opacity: 0.9, fillOpacity: 0.85 };
+// ── styling per dataset (field names as NAP sends them, checked 5. 12. 2026) ──
+// dogodki / dela: { cesta, vzrok, kategorija, opis, dodatnoPojasnilo, updated, IsConfirmed }
+export const VZROK_BARVE = {
+  "Nesreča": "#dc2626", "Zastoj": "#f97316", "Delo": "#eab308", "Vreme": "#2563eb",
+  "Ovire": "#9333ea", "Tovornjaki": "#475569",
+};
+// stevci: stevci_stat 1 normalen, 2 povečan, 3 zgoščen, 6 ni prometa, 0 ni podatka
+export const STEVCI_BARVE = { 1: ["#16a34a", "normalen promet"], 2: ["#eab308", "povečan promet"], 3: ["#dc2626", "zgoščen promet"], 6: ["#94a3b8", "ni prometa"], 0: ["#cbd5e1", "ni podatka"] };
+// veter: burja_sunki (km/h)
+export const SUNKI = [[40, "#16a34a"], [60, "#eab308"], [80, "#f97316"], [Infinity, "#dc2626"]];
+// naklon: |Gradient| je delež (0,05 = 5 %)
+export const NAKLON = [[2, "#16a34a"], [4, "#eab308"], [6, "#f97316"], [Infinity, "#dc2626"]];
+const step = (steps, v) => steps.find(([max]) => v < max)?.[1] || steps[steps.length - 1][1];
+
+export function stilSloja(feature, key) {
+  const p = feature?.properties || {};
+  if (key === "stevci") return { fillColor: (STEVCI_BARVE[p.stevci_stat] || STEVCI_BARVE[0])[0], radius: 4.5 };
+  if (key === "veter") return { fillColor: step(SUNKI, parseFloat(p.burja_sunki) || 0), radius: 8 };
+  if (key === "naklon") return { color: step(NAKLON, Math.abs(+p.Gradient || 0) * 100), weight: 4 };
+  if (key === "dogodki" || key === "dela") return { fillColor: VZROK_BARVE[p.vzrok] || "#64748b", radius: key === "dela" ? 6 : 7 };
+  return { color: "#475569", fillColor: "#64748b", weight: 4, radius: 7 };
+}
+
+const fmtNapTime = (s) => { const d = new Date(s); return isNaN(d) ? String(s || "") : d.toLocaleString("sl-SI", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }); };
+const row = (k, v) => (v == null || v === "" ? "" : `<tr><th>${esc(k)}</th><td>${esc(String(v))}</td></tr>`);
+// readable cards for the known datasets; anything else falls back to the raw table
+function knownPopup(key, p) {
+  if (key === "dogodki" || key === "dela") {
+    return `<b><i class="nap-dot" style="background:${VZROK_BARVE[p.vzrok] || "#64748b"}"></i> ${esc(p.vzrok || "Dogodek")} — ${esc(p.cesta || "")}</b>
+      <div>${esc(p.opis || "")}</div>${p.dodatnoPojasnilo ? `<div class="small">${esc(p.dodatnoPojasnilo)}</div>` : ""}
+      <div class="small muted">Posodobljeno ${esc(fmtNapTime(p.updated))}${p.IsConfirmed === "False" ? " · nepotrjeno" : ""}</div>`;
+  }
+  if (key === "stevci") {
+    const [col, txt] = STEVCI_BARVE[p.stevci_stat] || STEVCI_BARVE[0];
+    return `<b><i class="nap-dot" style="background:${col}"></i> ${esc(p.stevci_cestaOpis || "")} ${esc(p.stevci_lokacijaOpis || "")}</b>
+      <div>${esc(txt)} · smer ${esc(p.stevci_smerOpis || "")} ${esc(p.stevci_pasOpis || "")}</div>
+      <table>${row("Število vozil", p.stevci_stev)}${row("Hitrost", p.stevci_hit && `${p.stevci_hit} km/h`)}${row("Omejitev", p.stevci_vmax && `${p.stevci_vmax} km/h`)}${row("Razmik", p.stevci_gap && `${p.stevci_gap} s`)}${row("Zasedenost", p.stevci_occ && `${p.stevci_occ} %`)}${row("Regija", p.stevci_regija)}</table>
+      <div class="small muted">Meritev ${esc(p.stevci_datum || "")} ${esc(p.stevci_ura || "")}</div>`;
+  }
+  if (key === "veter") {
+    return `<b>🌬️ ${esc(p.title || "")}</b>
+      <table>${row("Veter", p.burja_veter && `${p.burja_veter} km/h`)}${row("Sunki", p.burja_sunki && `${p.burja_sunki} km/h`)}</table>
+      <div class="small muted">Posodobljeno ${esc(fmtNapTime(p.updated))}</div>`;
+  }
+  if (key === "naklon") {
+    const g = (+p.Gradient || 0) * 100;
+    return `<b>Naklon ${g >= 0 ? "+" : ""}${g.toFixed(1)} %</b>
+      <table>${row("Cesta (odsek)", p.Road)}${row("Stacionaža", p.StationFrom != null && `${Math.round(p.StationFrom)}–${Math.round(p.StationTo)} m`)}</table>`;
+  }
+  return null;
 }
 
 const IMG_RE = /^https?:\/\/\S+\.(jpe?g|png|gif|webp)(\?\S*)?$/i;
-function popupHtml(name, props) {
+function popupHtml(name, props, key) {
+  const known = knownPopup(key, props || {});
+  if (known) return `<div class="pop stack st-pop" style="min-width:240px;max-width:340px">${known}<div class="small muted">${ATTR}</div></div>`;
   const rows = [], imgs = [];
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === "" || (Array.isArray(v) && !v.length)) continue;
@@ -87,9 +136,9 @@ function napLayer(cfg, opacity) {
     if (!data) return;
     const gj = L.geoJSON(data, {
       pane: "vectors",
-      style: (f) => ({ ...stilSloja(f), opacity: op }),
-      pointToLayer: (f, ll) => L.circleMarker(ll, { ...stilSloja(f), radius: 7, color: "#fff", weight: 2, fillOpacity: op, pane: "top" }),
-      onEachFeature: (f, l) => l.bindPopup(() => popupHtml(cfg.name, f.properties), { maxWidth: 360 }),
+      style: (f) => ({ ...stilSloja(f, key), opacity: op }),
+      pointToLayer: (f, ll) => L.circleMarker(ll, { ...stilSloja(f, key), color: "#fff", weight: key === "stevci" ? 1 : 2, fillOpacity: op, pane: "top" }),
+      onEachFeature: (f, l) => l.bindPopup(() => popupHtml(cfg.name, f.properties, key), { maxWidth: 360 }),
     });
     g.addLayer(gj);
   };
@@ -136,8 +185,32 @@ export async function loadTrafficReport() {
 export function trafficReportText() {
   const d = report?.data;
   if (!d) return null;
+  // NAP sends { features: [{ properties: { datum, opis_a, opis_b, opis_c } }] } with HTML paragraphs
+  const props = d.features?.[0]?.properties;
   const pick = (o) => (typeof o === "string" ? o : Array.isArray(o) ? o.map(pick).filter(Boolean).join("\n") : o && typeof o === "object" ? Object.values(o).map(pick).filter(Boolean).join("\n") : "");
-  return pick(d).replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim().slice(0, 8000) || null;
+  const html = props ? [props.opis_a, props.opis_b, props.opis_c].filter(Boolean).join("\n") : pick(d);
+  return html.replace(/<\/(p|li|h\d)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ")
+    .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, 8000) || null;
+}
+
+// ── Prometni koledar (RSS/Atom text: one entry per day, density forecast) ──
+let forecast = null;   // { ts, data (xml text), offline, error }
+export async function loadTrafficForecast() {
+  const st = await loadNapStatus();
+  if (IS_WEB || !st.datasets?.napoved?.configured) return forecast;
+  forecast = await getDataset("napoved");
+  return forecast;
+}
+/** Next days of the forecast as [{ date, title, text }] (today first). */
+export function trafficForecastDays(n = 7) {
+  if (typeof forecast?.data !== "string") return [];
+  const doc = new DOMParser().parseFromString(forecast.data, "application/xml");
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return [...doc.getElementsByTagName("entry")].map((e) => ({
+    date: new Date(e.getElementsByTagName("updated")[0]?.textContent || ""),
+    title: e.getElementsByTagName("title")[0]?.textContent?.trim() || "",
+    text: (e.getElementsByTagName("summary")[0]?.textContent || "").replace(/\s*\n\s*/g, " · ").trim(),
+  })).filter((d) => !isNaN(d.date) && d.date >= today).sort((a, b) => a.date - b.date).slice(0, n);
 }
 
 // ── Panel "Promet v živo" ──
@@ -145,7 +218,7 @@ let panelEl = null;
 export const trafficPanel = {
   id: "traffic",
   title: "Promet v živo",
-  onOpen() { loadNapStatus(true).then(() => { loadTrafficReport().then(() => panelEl && trafficPanel.render(panelEl)); panelEl && trafficPanel.render(panelEl); }); },
+  onOpen() { loadNapStatus(true).then(() => { Promise.all([loadTrafficReport(), loadTrafficForecast()]).then(() => panelEl && trafficPanel.render(panelEl)); panelEl && trafficPanel.render(panelEl); }); },
   render(el) {
     panelEl = el;
     const st = napStatus;
@@ -155,7 +228,7 @@ export const trafficPanel = {
       <div class="nap-ds">
         <div class="row"><b class="grow">${esc(d.ime)}</b><span class="pill ${d.configured ? "ok" : ""}">${d.configured ? "nastavljeno" : "ni nastavljeno"}</span></div>
         <input class="field" data-code="${esc(k)}" value="${esc(d.code || "")}" placeholder="koda nabora (nap.si → nabor → Več)${d.opomba ? " — " + esc(d.opomba) : ""}">
-        <div class="small muted">${d.tip === "json" ? "besedilo (panel spodaj)" : "sloj na karti"} · osvežitev ${d.osvezi >= 3600 ? Math.round(d.osvezi / 3600) + " h" : d.osvezi >= 60 ? Math.round(d.osvezi / 60) + " min" : d.osvezi + " s"}${lastOk[k]?.ts ? " · zadnja " + fmtTime(lastOk[k].ts) : ""}</div>
+        <div class="small muted">${d.tip === "json" || d.tip === "rss" ? "besedilo (panel spodaj)" : "sloj na karti"} · osvežitev ${d.osvezi >= 3600 ? Math.round(d.osvezi / 3600) + " h" : d.osvezi >= 60 ? Math.round(d.osvezi / 60) + " min" : d.osvezi + " s"}${lastOk[k]?.ts ? " · zadnja " + fmtTime(lastOk[k].ts) : ""}</div>
       </div>`).join("");
     const rep = trafficReportText();
     el.innerHTML = `
@@ -178,6 +251,15 @@ export const trafficPanel = {
         <div class="section-title"><span>Prometno poročilo</span><button class="btn sm" id="nap-rep">${icon("refresh")} Osveži</button></div>
         <div class="card nap-report">${rep ? esc(rep).replace(/\n/g, "<br>") : `<span class="muted">${st.datasets?.porocilo?.configured ? (report?.error ? esc(report.error) : "Ni podatkov.") : "Nabor »Prometno poročilo« ni nastavljen."}</span>`}
           ${report?.ts ? `<div class="small muted" style="margin-top:6px">${report.offline ? "Podatki z dne " + fmtTime(report.ts) + ", brez povezave" : "Posodobljeno " + fmtTime(report.ts)}</div>` : ""}</div>
+      </div>
+      <div class="section">
+        <div class="section-title"><span>Prometni koledar (napoved)</span><button class="btn sm" id="nap-fc">${icon("refresh")} Osveži</button></div>
+        <div class="card nap-report">${(() => {
+          const days = trafficForecastDays(7);
+          if (!st.datasets?.napoved?.configured) return `<span class="muted">Nabor »Prometni koledar« ni nastavljen.</span>`;
+          if (!days.length) return `<span class="muted">${forecast?.error ? esc(forecast.error) : "Ni podatkov."}</span>`;
+          return days.map((d) => `<div><b>${esc(d.title.replace(/^Napoved za dan\s*/i, ""))}</b><div class="small">${esc(d.text)}</div></div>`).join("");
+        })()}</div>
       </div>`;
     el.onclick = async (e) => {
       const t = e.target.closest("button");
@@ -189,7 +271,7 @@ export const trafficPanel = {
         napStatus = await api("/api/nap/credentials", { method: "POST", body: { user, pass } });
         toast(t.id === "nap-cred" ? "Prijava shranjena." : "Prijava odstranjena.", "ok");
         // first login: switch on the datasets marked "vklop: true" (e.g. Prometni dogodki, Dela na cesti)
-        if (napStatus.configured) for (const [k, d] of Object.entries(napStatus.datasets || {})) if (d.vklop && d.configured && d.tip !== "json") toggleOverlay(`nap_${k}`, true);
+        if (napStatus.configured) for (const [k, d] of Object.entries(napStatus.datasets || {})) if (d.vklop && d.configured && (d.tip || "geojson") === "geojson") toggleOverlay(`nap_${k}`, true);
         layers.forEach((l) => l._refresh(true));
         return trafficPanel.render(el);
       }
@@ -202,6 +284,7 @@ export const trafficPanel = {
         return trafficPanel.render(el);
       }
       if (t.id === "nap-rep") { await loadTrafficReport(); return trafficPanel.render(el); }
+      if (t.id === "nap-fc") { await loadTrafficForecast(); return trafficPanel.render(el); }
     };
   },
 };

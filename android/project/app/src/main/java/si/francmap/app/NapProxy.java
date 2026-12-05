@@ -51,7 +51,8 @@ class NapProxy {
         JSONObject codes = readJson(codesFile);
         if (codes != null) for (Iterator<String> it = codes.keys(); it.hasNext(); ) {
             String k = it.next();
-            if (ds.has(k)) ds.getJSONObject(k).put("code", codes.optString(k, "").trim());
+            String code = codes.optString(k, "").trim();
+            if (ds.has(k) && !code.isEmpty()) ds.getJSONObject(k).put("code", code);   // empty = keep the default code
         }
         return ds;
     }

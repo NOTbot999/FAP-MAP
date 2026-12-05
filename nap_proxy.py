@@ -35,7 +35,7 @@ class NapProxy:
         ds = {k: dict(v) for k, v in self.cfg["DATASETS"].items()}
         try:
             for k, code in json.loads(self.codes_file.read_text(encoding="utf-8")).items():
-                if k in ds and isinstance(code, str):
+                if k in ds and isinstance(code, str) and code.strip():   # empty = keep the default code
                     ds[k]["code"] = code.strip()
         except (OSError, ValueError):
             pass
