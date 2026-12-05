@@ -1000,6 +1000,16 @@
      "description": "NAP Slovenija — Števci prometa (slovenski GeoJSON) (CC BY-SA 4.0). Potrebna je prijava v NAP (panel Promet v živo)."
     },
     {
+     "id": "nap_stevci_ceste",
+     "name": "Promet na cestah (števci)",
+     "type": "nap",
+     "dataset": "stevci",
+     "render": "ceste",
+     "opacity": 1,
+     "live": true,
+     "description": "Stanje prometa iz števcev NAP, narisano kot obarvani odseki avtocest in hitrih cest (vsaka smer posebej, geometrija DARS). Števci na drugih cestah ostanejo pike. Potrebna je prijava v NAP (panel Promet v živo)."
+    },
+    {
      "id": "nap_kamere",
      "name": "Cestne kamere",
      "type": "nap",

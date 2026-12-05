@@ -80,7 +80,7 @@ function knownPopup(key, p) {
   if (key === "stevci") {
     const [col, txt] = STEVCI_BARVE[p.stevci_stat] || STEVCI_BARVE[0];
     return `<b><i class="nap-dot" style="background:${col}"></i> ${esc(p.stevci_cestaOpis || "")} ${esc(p.stevci_lokacijaOpis || "")}</b>
-      <div>${esc(txt)} · smer ${esc(p.stevci_smerOpis || "")} ${esc(p.stevci_pasOpis || "")}</div>
+      <div>${esc(txt)} · ${/^smer\b/i.test(p.stevci_smerOpis || "") ? "" : "smer "}${esc(p.stevci_smerOpis || "")} ${esc(p.stevci_pasOpis || "")}</div>
       <table>${row("Število vozil", p.stevci_stev)}${row("Hitrost", p.stevci_hit && `${p.stevci_hit} km/h`)}${row("Omejitev", p.stevci_vmax && `${p.stevci_vmax} km/h`)}${row("Razmik", p.stevci_gap && `${p.stevci_gap} s`)}${row("Zasedenost", p.stevci_occ && `${p.stevci_occ} %`)}${row("Regija", p.stevci_regija)}</table>
       <div class="small muted">Meritev ${esc(p.stevci_datum || "")} ${esc(p.stevci_ura || "")}</div>`;
   }
@@ -115,31 +115,98 @@ function popupHtml(name, props, key) {
     <div class="small muted">${ATTR}</div></div>`;
 }
 
-function statusRow(key, ime, rec, configured) {
-  setLiveStatus(`nap_${key}`, {
+function statusRow(lid, ime, rec, configured) {
+  setLiveStatus(lid, {
     label: `🚦 ${ime}`,
     time: rec?.ts || null,
     note: !configured ? "ni nastavljeno — vpiši kodo nabora (panel Promet)" : rec?.offline ? `Podatki z dne ${fmtTime(rec.ts)}, brez povezave` : "",
     warn: rec?.error && !rec?.offline ? [rec.error] : rec?.offline && rec?.error ? [rec.error] : [],
-    onRefresh: configured ? () => layers.get(key)?._refresh(true) : null,
+    onRefresh: configured ? () => layers.get(lid)?._refresh(true) : null,
   });
 }
 
-const layers = new Map();   // key → active layer
+// NAP datasets come in different systems: counters in D48/GK (EPSG:3912), the rest in WGS84.
+// Leaflet assumes WGS84, so projected coordinates would land far outside the map.
+function coordsFor(data) {
+  const crs = String(data?.crs?.properties?.name || "");
+  return /3912/.test(crs) ? (c) => L.latLng(...fromD48(c[0], c[1]))
+    : /3794/.test(crs) ? (c) => L.latLng(...fromD96(c[0], c[1]))
+    : (c) => (Math.abs(c[0]) > 180 ? L.latLng(...fromD48(c[0], c[1])) : L.latLng(c[1], c[0]));
+}
+
+// ── "Promet na cestah": counters drawn as coloured road stretches ──
+// DARS road geometry (b2b.dars.road-gradient: LineStrings with Road = odsek, StationFrom/To in m,
+// one odsek per carriageway direction, e.g. 0047 / 0647) is matched with the counters
+// (stevci_odsek, stevci_stacionaza): every road piece takes the state of the nearest counter on
+// the same odsek within MAX_GAP metres. Counters on roads without NAP geometry stay dots.
+const SEVERITY = { 3: 4, 2: 3, 1: 2, 6: 1, 0: 0 };
+const MAX_GAP = 4000;
+let roadsP = null;   // DARS road pieces (static, loaded once per session)
+function loadRoads() {
+  roadsP ||= (async () => {
+    const saved = await store.get("nap_naklon", null);
+    if (saved?.data?.features?.length) return saved.data;
+    const rec = await getDataset("naklon");
+    return rec.data;
+  })().catch(() => { roadsP = null; return null; });
+  return roadsP;
+}
+async function drawRoadTraffic(g, counters, op, name) {
+  const roads = await loadRoads();
+  const byOdsek = new Map();   // odsek → [{ st, p }] (worst lane per location)
+  const loose = [];            // counters without a road piece
+  for (const f of counters?.features || []) {
+    const p = f.properties || {};
+    const list = byOdsek.get(p.stevci_odsek) || [];
+    const st = parseFloat(p.stevci_stacionaza);
+    const same = list.find((c) => c.lok === p.stevci_lokacija);
+    if (same) { if ((SEVERITY[p.stevci_stat] ?? 0) > (SEVERITY[same.p.stevci_stat] ?? 0)) same.p = p; }
+    else list.push({ lok: p.stevci_lokacija, st, p, f, used: false });
+    byOdsek.set(p.stevci_odsek, list);
+  }
+  const pieces = [];
+  for (const f of roads?.features || []) {
+    const r = f.properties || {}, list = byOdsek.get(r.Road);
+    if (!list || r.StationFrom == null) continue;
+    const mid = (r.StationFrom + r.StationTo) / 2;
+    let best = null, gap = Infinity;
+    for (const c of list) { const d = Math.abs(c.st - mid); if (d < gap) { gap = d; best = c; } }
+    if (!best || gap > MAX_GAP) continue;
+    best.used = true;
+    pieces.push({ type: "Feature", geometry: f.geometry, properties: { ...best.p, _road: r.Road, _from: r.StationFrom, _to: r.StationTo } });
+  }
+  for (const list of byOdsek.values()) for (const c of list) if (!c.used) loose.push(c.f);
+  g.clearLayers();
+  g.addLayer(L.geoJSON({ type: "FeatureCollection", features: pieces }, {
+    pane: "vectors",
+    style: (f) => ({ color: (STEVCI_BARVE[f.properties.stevci_stat] || STEVCI_BARVE[0])[0], weight: 5, opacity: op, lineCap: "round" }),
+    onEachFeature: (f, l) => l.bindPopup(() => `<div class="pop stack st-pop" style="min-width:240px;max-width:340px">${knownPopup("stevci", f.properties)}
+      <div class="small muted">Odsek ${esc(f.properties._road)}, ${Math.round(f.properties._from)}–${Math.round(f.properties._to)} m · barva najbližjega števca</div>
+      <div class="small muted">${ATTR}</div></div>`, { maxWidth: 360 }),
+  }));
+  g.addLayer(L.geoJSON({ type: "FeatureCollection", features: loose, crs: counters.crs }, {
+    pane: "vectors",
+    coordsToLatLng: coordsFor(counters),
+    pointToLayer: (f, ll) => L.circleMarker(ll, { ...stilSloja(f, "stevci"), color: "#fff", weight: 1, fillOpacity: op, pane: "top" }),
+    onEachFeature: (f, l) => l.bindPopup(() => popupHtml(name, f.properties, "stevci"), { maxWidth: 360 }),
+  }));
+  return { pieces: pieces.length, loose: loose.length, roads: !!roads };
+}
+
+const layers = new Map();   // layer id → active layer
 function napLayer(cfg, opacity) {
-  const key = cfg.dataset;
+  const key = cfg.dataset, lid = cfg.id;
   const g = L.featureGroup();
   let timer = null, op = opacity;
   g.getAttribution = () => ATTR;
   const draw = (data) => {
+    if (cfg.render === "ceste") {
+      if (data) drawRoadTraffic(g, data, op, cfg.name).then((r) => { g._info = r; });
+      return;
+    }
     g.clearLayers();
     if (!data) return;
-    // NAP datasets come in different systems: counters in D48/GK (EPSG:3912), the rest in WGS84.
-    // Leaflet assumes WGS84, so projected coordinates would land far outside the map.
-    const crs = String(data.crs?.properties?.name || "");
-    const toLL = /3912/.test(crs) ? (c) => L.latLng(...fromD48(c[0], c[1]))
-      : /3794/.test(crs) ? (c) => L.latLng(...fromD96(c[0], c[1]))
-      : (c) => (Math.abs(c[0]) > 180 ? L.latLng(...fromD48(c[0], c[1])) : L.latLng(c[1], c[0]));
+    const toLL = coordsFor(data);
     const gj = L.geoJSON(data, {
       pane: "vectors",
       coordsToLatLng: toLL,
@@ -156,26 +223,26 @@ function napLayer(cfg, opacity) {
     if (!configured) {
       const saved = await store.get(`nap_${key}`, null);
       if (saved) draw(saved.data);
-      statusRow(key, cfg.name, IS_WEB ? { error: WEB_NOTE } : null, IS_WEB ? true : false);
+      statusRow(lid, cfg.name, IS_WEB ? { error: WEB_NOTE } : null, IS_WEB ? true : false);
       return;
     }
-    setLiveStatus(`nap_${key}`, { busy: true });
+    setLiveStatus(lid, { busy: true });
     const rec = await getDataset(key);
     lastOk[key] = rec;
     if (rec.data) draw(rec.data);
-    statusRow(key, cfg.name, rec, true);
-    setLiveStatus(`nap_${key}`, { busy: false });
+    statusRow(lid, cfg.name, rec, true);
+    setLiveStatus(lid, { busy: false });
     if (manual && rec.error && !rec.offline) toast(`${cfg.name}: ${rec.error}`, "err", 4000);
   };
   g.on("add", async () => {
-    layers.set(key, g);
+    layers.set(lid, g);
     const saved = await store.get(`nap_${key}`, null);   // show the stored copy at once
     if (saved?.data) draw(saved.data);
     await g._refresh();
     const sec = (await loadNapStatus()).datasets?.[key]?.osvezi || 300;
     timer = setInterval(() => { if (document.visibilityState === "visible") g._refresh(); }, Math.max(30, sec) * 1000);
   });
-  g.on("remove", () => { clearInterval(timer); layers.delete(key); removeLiveStatus(`nap_${key}`); });
+  g.on("remove", () => { clearInterval(timer); layers.delete(lid); removeLiveStatus(lid); });
   g.setOpacity = (v) => { op = v; g.eachLayer((l) => l.setStyle?.({ opacity: v, fillOpacity: v })); };
   return g;
 }

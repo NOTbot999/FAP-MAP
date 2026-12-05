@@ -67,7 +67,8 @@ export async function legendHtml(cfg) {
   if (cfg.type === "nap") {
     const k = cfg.dataset, note = `<div class="lg-note">Promet: NAP Slovenija (CC BY-SA 4.0).</div>`;
     if (k === "dogodki" || k === "dela") return items(Object.entries(VZROK_BARVE).map(([n, c]) => [dot(c), n.toLowerCase()])) + note;
-    if (k === "stevci") return items(Object.values(STEVCI_BARVE).map(([c, n]) => [dot(c), n])) + note;
+    if (k === "stevci") return items(Object.values(STEVCI_BARVE).map(([c, n]) => [dot(c), n]))
+      + (cfg.render === "ceste" ? `<div class="lg-note">Odseki avtocest in hitrih cest dobijo barvo najbližjega števca (do 4 km, vsaka smer posebej). Števci na drugih cestah so pike.</div>` : "") + note;
     if (k === "veter") return items(SUNKI.map(([v, c], i) => [dot(c), i === SUNKI.length - 1 ? `sunki nad ${SUNKI[i - 1][0]} km/h` : `sunki do ${v} km/h`])) + note;
     if (k === "naklon") return items(NAKLON.map(([v, c], i) => [dot(c), i === NAKLON.length - 1 ? `nad ${NAKLON[i - 1][0]} %` : `do ${v} %`])) + note;
     return note;
