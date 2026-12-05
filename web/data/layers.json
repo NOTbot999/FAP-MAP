@@ -1007,7 +1007,7 @@
      "render": "ceste",
      "opacity": 1,
      "live": true,
-     "description": "Stanje prometa iz števcev NAP, narisano kot obarvani odseki avtocest in hitrih cest (vsaka smer posebej, geometrija DARS). Števci na drugih cestah ostanejo pike. Potrebna je prijava v NAP (panel Promet v živo)."
+     "description": "Stanje prometa iz števcev NAP, narisano kot obarvane ceste: avtoceste in hitre ceste po odsekih DARS (vsaka smer posebej), regionalne in glavne ceste do 1 km okoli števca (geometrija © OpenStreetMap). Potrebna je prijava v NAP (panel Promet v živo)."
     },
     {
      "id": "nap_kamere",

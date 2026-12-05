@@ -175,8 +175,29 @@ async function drawRoadTraffic(g, counters, op, name) {
     best.used = true;
     pieces.push({ type: "Feature", geometry: f.geometry, properties: { ...best.p, _road: r.Road, _from: r.StationFrom, _to: r.StationTo } });
   }
-  for (const list of byOdsek.values()) for (const c of list) if (!c.used) loose.push(c.f);
+  for (const list of byOdsek.values()) for (const c of list) if (!c.used) loose.push(c);
+  // other roads: bundled OSM stretches around each counter (tools/build_counter_roads.py);
+  // a location without one stays a dot
+  const osm = (await loadCounterRoads())?.lines || {};
+  const looseByLok = new Map();
+  for (const c of loose) {
+    const prev = looseByLok.get(c.lok);
+    if (!prev || (SEVERITY[c.p.stevci_stat] ?? 0) > (SEVERITY[prev.p.stevci_stat] ?? 0)) looseByLok.set(c.lok, c);
+  }
+  const osmLines = [], dots = [];
+  for (const c of looseByLok.values()) {
+    const runs = osm[c.lok];
+    if (runs?.length) osmLines.push({ type: "Feature", geometry: { type: "MultiLineString", coordinates: runs.map((r) => r.map(([la, lo]) => [lo, la])) }, properties: { ...c.p, _osm: true } });
+    else dots.push(c.f);
+  }
   g.clearLayers();
+  g.addLayer(L.geoJSON({ type: "FeatureCollection", features: osmLines }, {
+    pane: "vectors",
+    style: (f) => ({ color: (STEVCI_BARVE[f.properties.stevci_stat] || STEVCI_BARVE[0])[0], weight: 4, opacity: op, lineCap: "round" }),
+    onEachFeature: (f, l) => l.bindPopup(() => `<div class="pop stack st-pop" style="min-width:240px;max-width:340px">${knownPopup("stevci", f.properties)}
+      <div class="small muted">Odsek ceste do 1 km okoli števca (geometrija © OpenStreetMap)</div>
+      <div class="small muted">${ATTR}</div></div>`, { maxWidth: 360 }),
+  }));
   g.addLayer(L.geoJSON({ type: "FeatureCollection", features: pieces }, {
     pane: "vectors",
     style: (f) => ({ color: (STEVCI_BARVE[f.properties.stevci_stat] || STEVCI_BARVE[0])[0], weight: 5, opacity: op, lineCap: "round" }),
@@ -184,14 +205,16 @@ async function drawRoadTraffic(g, counters, op, name) {
       <div class="small muted">Odsek ${esc(f.properties._road)}, ${Math.round(f.properties._from)}–${Math.round(f.properties._to)} m · barva najbližjega števca</div>
       <div class="small muted">${ATTR}</div></div>`, { maxWidth: 360 }),
   }));
-  g.addLayer(L.geoJSON({ type: "FeatureCollection", features: loose, crs: counters.crs }, {
+  g.addLayer(L.geoJSON({ type: "FeatureCollection", features: dots, crs: counters.crs }, {
     pane: "vectors",
     coordsToLatLng: coordsFor(counters),
     pointToLayer: (f, ll) => L.circleMarker(ll, { ...stilSloja(f, "stevci"), color: "#fff", weight: 1, fillOpacity: op, pane: "top" }),
     onEachFeature: (f, l) => l.bindPopup(() => popupHtml(name, f.properties, "stevci"), { maxWidth: 360 }),
   }));
-  return { pieces: pieces.length, loose: loose.length, roads: !!roads };
+  return { pieces: pieces.length, osm: osmLines.length, dots: dots.length, roads: !!roads };
 }
+let counterRoadsP = null;
+const loadCounterRoads = () => (counterRoadsP ||= fetch("data/stevci_ceste.json").then((r) => r.json()).catch(() => { counterRoadsP = null; return null; }));
 
 const layers = new Map();   // layer id → active layer
 function napLayer(cfg, opacity) {
