@@ -7,7 +7,7 @@
 //   • "Prometno poročilo" (JSON text) is shown in the Promet panel and offered to the AI assistant
 import { map, toggleOverlay } from "../map/map.js";
 import { api, store, IS_WEB } from "../services/api.js";
-import { esc, toast } from "../shared/util.js";
+import { esc, toast, fromD48, fromD96 } from "../shared/util.js";
 import { icon } from "../shared/icons.js";
 import { setLiveStatus, removeLiveStatus, fmtTime } from "../map/livestatus.js";
 
@@ -134,8 +134,15 @@ function napLayer(cfg, opacity) {
   const draw = (data) => {
     g.clearLayers();
     if (!data) return;
+    // NAP datasets come in different systems: counters in D48/GK (EPSG:3912), the rest in WGS84.
+    // Leaflet assumes WGS84, so projected coordinates would land far outside the map.
+    const crs = String(data.crs?.properties?.name || "");
+    const toLL = /3912/.test(crs) ? (c) => L.latLng(...fromD48(c[0], c[1]))
+      : /3794/.test(crs) ? (c) => L.latLng(...fromD96(c[0], c[1]))
+      : (c) => (Math.abs(c[0]) > 180 ? L.latLng(...fromD48(c[0], c[1])) : L.latLng(c[1], c[0]));
     const gj = L.geoJSON(data, {
       pane: "vectors",
+      coordsToLatLng: toLL,
       style: (f) => ({ ...stilSloja(f, key), opacity: op }),
       pointToLayer: (f, ll) => L.circleMarker(ll, { ...stilSloja(f, key), color: "#fff", weight: key === "stevci" ? 1 : 2, fillOpacity: op, pane: "top" }),
       onEachFeature: (f, l) => l.bindPopup(() => popupHtml(cfg.name, f.properties, key), { maxWidth: 360 }),

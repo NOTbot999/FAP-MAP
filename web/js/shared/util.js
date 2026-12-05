@@ -90,6 +90,34 @@ export function toD96(lat, lng) {
     + (61 - 58 * T + T * T + 600 * C - 330 * EP2) * Aa ** 6 / 720));
   return { e, n };
 }
+// D48/GK (EPSG:3912, old Slovenian system, Bessel 1841) → WGS84 [lat, lng].
+// Inverse Transverse Mercator on Bessel, then the 7-parameter Helmert shift MGI → WGS84 that
+// EPSG:3912 uses (towgs84 = 409.545, 72.164, 486.872 m, 3.085957, 5.469110, −11.020289 ″, 17.919665 ppm,
+// position-vector convention as in PROJ). NAP traffic counters (b2b.counters.geojson) still use it.
+export function fromD48(e, n) {
+  const a = 6377397.155, f = 1 / 299.1528128, e2 = f * (2 - f), ep2 = e2 / (1 - e2), k0 = 0.9999;
+  const x = e - 500000, M = (n + 5000000) / k0;
+  const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const phi1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu)
+    + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+  const s1 = Math.sin(phi1), c1 = Math.cos(phi1), t1 = Math.tan(phi1) ** 2, C1 = ep2 * c1 * c1;
+  const N1 = a / Math.sqrt(1 - e2 * s1 * s1), R1 = a * (1 - e2) / (1 - e2 * s1 * s1) ** 1.5, D = x / (N1 * k0);
+  const phi = phi1 - (N1 * Math.tan(phi1) / R1) * (D * D / 2 - (5 + 3 * t1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * D ** 4 / 24
+    + (61 + 90 * t1 + 298 * C1 + 45 * t1 * t1 - 252 * ep2 - 3 * C1 * C1) * D ** 6 / 720);
+  const lam = 15 * Math.PI / 180 + (D - (1 + 2 * t1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * t1 - 3 * C1 * C1 + 8 * ep2 + 24 * t1 * t1) * D ** 5 / 120) / c1;
+  // Bessel geodetic → ECEF
+  const Nb = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2);
+  const X = Nb * Math.cos(phi) * Math.cos(lam), Y = Nb * Math.cos(phi) * Math.sin(lam), Z = Nb * (1 - e2) * Math.sin(phi);
+  // Helmert (position vector)
+  const sec = Math.PI / 180 / 3600, rx = 3.085957 * sec, ry = 5.469110 * sec, rz = -11.020289 * sec, s = 1 + 17.919665e-6;
+  const X2 = 409.545 + s * (X - rz * Y + ry * Z), Y2 = 72.164 + s * (rz * X + Y - rx * Z), Z2 = 486.872 + s * (-ry * X + rx * Y + Z);
+  // WGS84 ECEF → geodetic (Bowring)
+  const Aw = 6378137, Fw = 1 / 298.257223563, E2w = Fw * (2 - Fw), Bw = Aw * (1 - Fw), EPw = (Aw * Aw - Bw * Bw) / (Bw * Bw);
+  const p = Math.hypot(X2, Y2), th = Math.atan2(Z2 * Aw, p * Bw);
+  const lat = Math.atan2(Z2 + EPw * Bw * Math.sin(th) ** 3, p - E2w * Aw * Math.cos(th) ** 3);
+  return [lat * 180 / Math.PI, Math.atan2(Y2, X2) * 180 / Math.PI];
+}
 export function fromD96(e, n) {
   const M = (n - FN) / K0;
   const mu = M / (A * (1 - E2 / 4 - 3 * E2 * E2 / 64 - 5 * E2 ** 3 / 256));
