@@ -5,7 +5,7 @@
 //   weather, grid, flights   → drawn here
 //   points of interest       → colour dot per active category (+ hydrant types)
 // Shown in the "Legenda" box on the map (button in the right column) and under active layers.
-import { state, saveSettings, on } from "../runtime/state.js";
+import { state, saveSettings, on, emit } from "../runtime/state.js";
 import { proxiedImage } from "../services/api.js";
 import { esc } from "../shared/util.js";
 import { icon } from "../shared/icons.js";
@@ -111,6 +111,7 @@ export function toggleLegend(force) {
   state.settings.ui.legendOpen = force ?? !state.settings.ui.legendOpen;
   saveSettings();
   renderLegend();
+  emit("legend-changed");   // the map button (fab) shows on/off — also when closed with the ✕ in the box
 }
 
 let gen = 0;

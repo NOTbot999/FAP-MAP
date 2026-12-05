@@ -178,7 +178,7 @@ async function boot() {
     actions: {
       settings: () => togglePanel("settings"),
       layers: () => togglePanel("layers"),
-      legend: () => { toggleLegend(); renderFab(); },
+      legend: () => toggleLegend(),   // the button itself re-renders on "legend-changed"
       compass: () => { if (isFollowingCompass() || !getBearing()) toggleCompassFollow(); else resetNorth(); },
       zoomIn: () => map.zoomIn(1),
       zoomOut: () => map.zoomOut(1),
@@ -211,6 +211,7 @@ async function boot() {
   on("gps-tracking", renderFab);
   on("collab", renderFab);
   initLegend($("#map-wrap"));
+  on("legend-changed", renderFab);
   onBearing(updateCompass);   // "Legenda" box: what colours / symbols of the visible layers mean
 
   // panel

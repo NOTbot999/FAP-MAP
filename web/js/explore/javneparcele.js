@@ -16,7 +16,7 @@ const API = "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/ogc/features/collections
 const C_KO = "SI.GURS.KN:KATASTRSKE_OBCINE", C_OWN = "SI.GURS.KN:LASTNISTVO_PRAVNIH_OSEB", C_PARC = "SI.GURS.KN:PARCELE";
 const C_RABA = "SI.GURS.KN:PARCELE_X_DEJANSKE_RABE";
 const DATA_VERSION = 2;   // 2: + land use (r); stored KOs of an older version are loaded again
-const LOAD_ZOOM = 15, MAX_AGE = 30 * 86400e3, CELL = 0.05, BATCH = 80;
+const LOAD_ZOOM = 15, SHOW_ZOOM = 14, MAX_AGE = 30 * 86400e3, CELL = 0.05, BATCH = 80;
 const ATTR = "Lastništvo: Geodetska uprava RS, kataster nepremičnin (CC BY 4.0)";
 
 // Owner types and their colours (distinct from the green "Parcele (Kataster)" WMS lines)
@@ -144,23 +144,79 @@ async function loadKo(ko, naziv, onStep) {
 
 // ── layer ──
 export function createJavneParceleLayer(cfg, opacity) {
-  const g = L.featureGroup();
-  const loaded = new Map();   // ko → data (in memory for this session)
-  const drawn = new Set();
-  let op = opacity ?? 0.85, busy = false, queue = Promise.resolve();
-  g.getAttribution = () => ATTR;
+  // Drawn per 256-px tile on canvas (like vector tiles), not as Leaflet polygons: with ~20 000
+  // parcels in a Ljubljana view, Leaflet re-projected every polygon on each zoom step (≈200 ms
+  // freezes). A tile draws only the parcels whose box touches it; clicks find the parcel by
+  // point-in-polygon. Only KOs near the view are drawn ("render distance") and only the last
+  // MEM_KOS stay in memory; others come back from the store in a moment.
+  const MEM_KOS = 16;
+  const loaded = new Map();   // ko → data, least recently used first
+  const idx = new Map();      // ko → { bb: [w,s,e,n], items: [{ p, bb }] }  (not stored, rebuilt on load)
+  const drawn = new Set();    // KOs currently drawn
+  let op = opacity ?? 0.85, busy = false, queue = Promise.resolve(), pending = false;
 
-  const style = (tip) => ({ color: JP_TIPI[tip]?.color || "#334155", weight: 1.5, opacity: op, fillOpacity: 0.28 * op, pane: "vectors" });
-  const draw = (data) => {
-    if (drawn.has(data.ko)) return;
-    drawn.add(data.ko);
-    for (const p of data.parcels) {
-      const tip = p.o[0]?.[1];
-      L.geoJSON(p.g, { style: () => style(tip) })
-        .bindPopup(() => popup(p, data), { maxWidth: 340 })
-        .addTo(g);
-    }
+  const g = new (L.GridLayer.extend({
+    createTile(coords) {
+      const t = document.createElement("canvas"), dpr = Math.min(2, window.devicePixelRatio || 1);
+      t.width = t.height = 256 * dpr;
+      drawTile(t.getContext("2d"), coords, dpr);
+      return t;
+    },
+  }))({ pane: "vectors", minZoom: SHOW_ZOOM, maxZoom: 20, keepBuffer: 1, updateWhenZooming: false, attribution: ATTR });
+
+  const remember = (id, data) => {   // LRU: forget the oldest KOs that are not drawn
+    loaded.delete(id); loaded.set(id, data);
+    if (!idx.has(id)) idx.set(id, indexKo(data));
+    for (const old of [...loaded.keys()]) { if (loaded.size <= MEM_KOS) break; if (!drawn.has(old) && old !== id) { loaded.delete(old); idx.delete(old); } }
   };
+  const draw = (data) => { if (!drawn.has(data.ko)) { drawn.add(data.ko); repaint(); } };
+  const undraw = (id) => { if (drawn.delete(id)) repaint(); };
+  let repaintTimer = 0;
+  const repaint = () => { clearTimeout(repaintTimer); repaintTimer = setTimeout(() => g._map && g.redraw(), 30); };
+
+  // web-mercator pixel at zoom z (same as map.project, without object churn)
+  function drawTile(ctx, coords, dpr) {
+    const n = 256 * 2 ** coords.z, ox = coords.x * 256, oy = coords.y * 256;
+    const px = (lng) => (lng + 180) / 360 * n - ox;
+    const py = (lat) => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n - oy; };
+    const lng0 = ox / n * 360 - 180, lng1 = (ox + 256) / n * 360 - 180;
+    const lat = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+    const lat0 = lat(oy + 256), lat1 = lat(oy);
+    ctx.scale(dpr, dpr);
+    ctx.lineWidth = 1.5; ctx.lineJoin = "round";
+    for (const ko of drawn) {
+      const ix = idx.get(ko);
+      if (!ix || ix.bb[0] > lng1 || ix.bb[2] < lng0 || ix.bb[1] > lat1 || ix.bb[3] < lat0) continue;
+      for (const { p, bb } of ix.items) {
+        if (bb[0] > lng1 || bb[2] < lng0 || bb[1] > lat1 || bb[3] < lat0) continue;
+        const col = JP_TIPI[p.o[0]?.[1]]?.color || "#334155";
+        ctx.beginPath();
+        for (const poly of polygons(p.g)) for (const ring of poly) {
+          ring.forEach(([x, y], i) => (i ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y))));
+          ctx.closePath();
+        }
+        ctx.globalAlpha = 0.28 * op; ctx.fillStyle = col; ctx.fill("evenodd");
+        ctx.globalAlpha = op; ctx.strokeStyle = col; ctx.stroke();
+      }
+    }
+  }
+
+  // click → the parcel under the pointer (top-most drawn KO first)
+  function onClick(e) {
+    if (map.getZoom() < SHOW_ZOOM) return;
+    const { lat, lng } = e.latlng;
+    for (const ko of [...drawn].reverse()) {
+      const ix = idx.get(ko);
+      if (!ix || lng < ix.bb[0] || lng > ix.bb[2] || lat < ix.bb[1] || lat > ix.bb[3]) continue;
+      for (const { p, bb } of ix.items) {
+        if (lng < bb[0] || lng > bb[2] || lat < bb[1] || lat > bb[3]) continue;
+        if (polygons(p.g).some((poly) => inRings(lng, lat, poly))) {
+          L.popup({ maxWidth: 340, autoPanPadding: [40, 40] }).setLatLng(e.latlng).setContent(popup(p, loaded.get(ko))).openOn(map);
+          return;
+        }
+      }
+    }
+  }
   const status = (note = "", warn = []) => setLiveStatus("javne_parcele", {
     label: "🏛️ Javne parcele",
     time: Math.max(0, ...[...loaded.values()].map((d) => d.ts)) || null,
@@ -169,25 +225,36 @@ export function createJavneParceleLayer(cfg, opacity) {
   });
 
   async function ensureKo({ id, naziv }, force) {
-    if (loaded.has(id) && !force) return draw(loaded.get(id));
+    if (loaded.has(id) && !force) { remember(id, loaded.get(id)); return draw(loaded.get(id)); }
     const key = `jp-ko-${id}`;
     if (!IS_WEB && !force) {
       const saved = await store.get(key, null);
-      if (saved?.v === DATA_VERSION && Date.now() - saved.ts < MAX_AGE) { loaded.set(id, saved); return draw(saved); }
+      if (saved?.v === DATA_VERSION && Date.now() - saved.ts < MAX_AGE) { remember(id, saved); return draw(saved); }
     }
     status(`nalagam ${naziv} …`);
     const data = await loadKo(id, naziv, (i, n) => n > BATCH && status(`nalagam ${naziv} (${i}/${n} parcel) …`));
-    loaded.set(id, data);
     if (!IS_WEB) store.set(key, data, 0);   // web: memory only (browser storage is small)
-    if (force) { drawn.delete(id); g.clearLayers(); drawn.clear(); for (const d of loaded.values()) draw(d); }
-    else draw(data);
+    undraw(id);
+    idx.delete(id);   // a reload brings new shapes → rebuild the index
+    remember(id, data);
+    draw(data);
   }
 
   function refresh(force = false) {
+    if (pending && !force) return queue;   // one queued refresh is enough: it reads the view when it runs
+    pending = true;
     queue = queue.then(async () => {
+      pending = false;
       if (!g._map) return;
       const z = map.getZoom();
-      if (z < LOAD_ZOOM) { status(loaded.size ? `približaj (povečava ${LOAD_ZOOM}+) za nova območja` : `vidno od povečave ${LOAD_ZOOM}`); return; }
+      // drop what is far from the view (it stays in memory / the store); below zoom 14 the parcels
+      // are specks and Leaflet would re-project tens of thousands of polygons on every zoom step
+      const nb = map.getBounds().pad(0.25);
+      for (const id of [...drawn]) {
+        const bb = idx.get(id)?.bb;
+        if (z < SHOW_ZOOM || !bb || bb[0] > nb.getEast() || bb[2] < nb.getWest() || bb[1] > nb.getNorth() || bb[3] < nb.getSouth()) undraw(id);
+      }
+      if (z < LOAD_ZOOM) { status(drawn.size ? `približaj (povečava ${LOAD_ZOOM}+) za nova območja` : `vidno od povečave ${LOAD_ZOOM}`); return; }
       const b = map.getBounds();
       const cells = [];
       for (let i = Math.floor(b.getWest() / CELL); i <= Math.floor(b.getEast() / CELL); i++)
@@ -201,22 +268,49 @@ export function createJavneParceleLayer(cfg, opacity) {
         const c = map.getCenter();
         const order = [...kos.values()].sort((x, y) => x.bounds.getCenter().distanceTo(c) - y.bounds.getCenter().distanceTo(c));
         for (const k of order) {
+          if (!g._map) break;
+          if (!k.bounds.intersects(map.getBounds())) continue;   // the user moved on meanwhile → don't load it
           try { await ensureKo(k, force); } catch (e) { warn.push(`${k.naziv}: ${e.message}`); }
         }
       } catch (e) { warn.push(e.message); }
       busy = false;
-      const n = [...loaded.values()].reduce((s, d) => s + d.parcels.length, 0);
-      status(`${n.toLocaleString("sl-SI")} javnih parcel v ${loaded.size} KO`, warn);
+      const n = [...drawn.keys()].reduce((s, id) => s + (loaded.get(id)?.parcels.length || 0), 0);
+      status(`${n.toLocaleString("sl-SI")} javnih parcel v ${drawn.size} KO`, warn);
       if (force && warn.length) toast(`Javne parcele: ${warn[0]}`, "err", 4000);
     });
     return queue;
   }
 
   const onMove = () => refresh();
-  g.on("add", () => { map.on("moveend", onMove); refresh(); });
-  g.on("remove", () => { map.off("moveend", onMove); removeLiveStatus("javne_parcele"); });
-  g.setOpacity = (v) => { op = v; g.eachLayer((l) => l.setStyle?.({ opacity: v, fillOpacity: 0.28 * v })); };
+  g.on("add", () => { map.on("moveend", onMove); map.on("click", onClick); refresh(); });
+  g.on("remove", () => { map.off("moveend", onMove); map.off("click", onClick); removeLiveStatus("javne_parcele"); drawn.clear(); loaded.clear(); idx.clear(); });
+  g.setOpacity = (v) => { op = v; repaint(); return g; };   // the colours carry the opacity, the tile pane stays opaque
   return g;
+}
+
+const polygons = (geom) => (geom.type === "MultiPolygon" ? geom.coordinates : geom.type === "Polygon" ? [geom.coordinates] : []);
+function indexKo(data) {
+  const all = [Infinity, Infinity, -Infinity, -Infinity];
+  const items = data.parcels.map((p) => {
+    const bb = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const poly of polygons(p.g)) for (const [x, y] of poly[0] || []) {
+      if (x < bb[0]) bb[0] = x; if (y < bb[1]) bb[1] = y; if (x > bb[2]) bb[2] = x; if (y > bb[3]) bb[3] = y;
+    }
+    all[0] = Math.min(all[0], bb[0]); all[1] = Math.min(all[1], bb[1]); all[2] = Math.max(all[2], bb[2]); all[3] = Math.max(all[3], bb[3]);
+    return { p, bb };
+  });
+  return { bb: all, items };
+}
+// even-odd point in polygon (outer ring + holes)
+function inRings(x, y, rings) {
+  let inside = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
 }
 
 function popup(p, data) {
